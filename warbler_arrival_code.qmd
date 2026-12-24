@@ -1,0 +1,130 @@
+---
+title: "warbler_arrival_code"
+format: html
+editor: visual
+---
+
+Question: Have the dates of first spring observation of five hard-to-spot warbler species in the Twin Cities Metro Area changed over the past 15 years?
+
+### Load all packages to be used
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(sf)
+library(tigris)
+library(tidyverse)
+library(rgbif)
+library(rnaturalearth)
+library(stringr)
+library(lwgeom)
+
+```
+
+### Create a function to pull and tidy data that can be used for each warbler species
+
+```{r}
+#Create a function to pull the data for our area and date range of interest and tidy it. This function searches GBIF for records for the warbler species within the Minneapolis-St. Paul Metro area from 2011 to 2025, for the date range of April 20 to May 8
+
+#It also clean ups the data by removing the columns we don't need, making sure date is set as such, and removing time info from the date
+
+early_warblers <- function(taxonKey) {
+  occ_search(
+    "taxonKey" = taxonKey,
+    limit = 500,
+    stateProvince="MN;Minnesota",
+    startDayOfYear = "110,128",
+    year= "2011,2025",
+    decimalLatitude = "44.75,45.25",
+    decimalLongitude = "-93.50, -93.00"
+)$data |> 
+  subset(select = c("decimalLatitude", "decimalLongitude", "species", "year", "month", "day", "eventDate", "startDayOfYear")) %>%
+  mutate(eventDate = str_remove(eventDate, "T.*"), eventDate=as.Date(eventDate, format = "%Y-%m-%d")) %>% 
+  rename(DoY = startDayOfYear)
+}
+
+```
+
+### Create usage keys for each species of interest, then pull a data set for each using the function created above
+
+```{r}
+#Blackburnian Warbler
+blbwKey<-name_backbone("Setophaga fusca")$usageKey
+#Prothonotary Warbler
+prowKey<-name_backbone("Protonotaria citrea")$usageKey
+#Golden-winged Warbler
+gwwaKey<-name_backbone("Vermivora chrysoptera")$usageKey
+#Black-throated Green Warbler
+btnwKey<-name_backbone("Setophaga virens")$usageKey
+#Blue-winged Warbler
+bwwaKey<-name_backbone("Vermivora cyanoptera")$usageKey
+#Northern Parula
+nopaKey<-name_backbone("Setophaga americana")$usageKey
+
+
+blbw_obs_tidy <- early_warblers(blbwKey)
+prow_obs_tidy <- early_warblers(prowKey)
+gwwa_obs_tidy <- early_warblers(gwwaKey)
+btnw_obs_tidy <- early_warblers(btnwKey)
+bwwa_obs_tidy <- early_warblers(bwwaKey)
+nopa_obs_tidy <- early_warblers(nopaKey)
+
+#Combine all data sets into one
+all_obs_tidy <- bind_rows(list(set1 = blbw_obs_tidy, set2 = prow_obs_tidy, set3 = gwwa_obs_tidy, set4 = btnw_obs_tidy, set5 = bwwa_obs_tidy, set6 = nopa_obs_tidy), .id = "source")
+
+```
+
+### Create plot to show the early occurrences of the species
+
+```{r}
+
+#Create a vector of common names to use in the plot for easier interpretation
+common_names <- c("Protonotaria citrea" = "Prothonotary Warbler", "Setophaga americana" = "Northern Parula", "Setophaga fusca" = "Blackburnian Warbler", "Setophaga virens" = "Black-throated Green Warbler", "Vermivora chrysoptera" = "Golden-winged Warbler", "Vermivora cyanoptera" = "Blue-winged Warbler")
+
+#Facet wrap plot
+ggplot(data = all_obs_tidy, aes(x = DoY, y = year)) +
+geom_jitter(aes(color = DoY, size = 1)) +
+  facet_wrap(~species, labeller = labeller(species = common_names)) +
+    labs(
+      title = "Spring Warbler Sightings in the Minneapolis - St. Paul Metro Area, 2011 - 2025",
+      y = NULL, x = NULL
+                 ) +
+    scale_y_continuous(position = "right") +
+    scale_x_date(date_labels = "%b %d") +
+    theme(legend.position = "none", 
+          panel.grid = element_blank(), 
+          plot.background = element_rect(fill = "transparent", color = NA, linewidth = 1),
+          panel.background = element_rect(fill = "transparent", color = NA, linewidth = 1),
+          strip.background = element_rect(fill = "white", color = "black",linewidth = 0.8),
+          strip.text = element_text(size = 12, face = "bold"),
+          plot.title = element_text(size = 18, face = "bold"),
+          axis.text = element_text(size = 14), face = "bold",
+          ) 
+
+```
+
+#### Map showing the defined area in Minnesota
+
+```{r}
+
+#Pulls the data for the outline of Minnesota
+options(tigris_use_cache = TRUE)
+mn_map <- states(cb = TRUE, year = 2023) %>%
+  filter(STUSPS == "MN")
+
+#Define a box with latitude and longitude of the search area
+lat_lon_box <- st_bbox(
+  c(xmin = -93.50, ymin = 44.75, xmax = -93.00, ymax = 45.25),
+  crs = 4326
+) %>%
+  st_as_sfc() %>%
+  st_segmentize(dfMaxLength = 1000) 
+
+# 3. Plot Minnesota outline + box highlighting area of interest
+ggplot() +
+  geom_sf(data = mn_map, fill = "white", color = "#27415eff", linewidth = 0.8) +
+  geom_sf(data = lat_lon_box, fill = "#f08b29ff", color = "#f08b29ff", linewidth = 1) +
+  coord_sf(crs = 26915) +
+  theme_void()
+
+```
